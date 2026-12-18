@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,6 +7,14 @@ plugins {
     id("com.google.dagger.hilt.android")
     alias(libs.plugins.kotlinAndroid)
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun localProp(key: String, defaultValue: String = ""): String =
+    localProps.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() } ?: defaultValue
 
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
@@ -21,6 +31,9 @@ android {
         versionCode = 1
         versionName = "1.0"
         buildConfigField("String", "UPLOAD_API_BASE_URL", "\"https://keyauth.click/kaiwalker-api\"")
+        buildConfigField("String", "DEEPSEEK_API_BASE_URL", "\"${localProp("DEEPSEEK_API_BASE_URL", "https://api.9router.com/v1")}\"")
+        buildConfigField("String", "DEEPSEEK_API_KEY", "\"${localProp("DEEPSEEK_API_KEY", "")}\"")
+        buildConfigField("String", "DEEPSEEK_MODEL", "\"${localProp("DEEPSEEK_MODEL", "deepseek-chat")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

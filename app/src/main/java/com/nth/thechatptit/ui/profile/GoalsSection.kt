@@ -23,10 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.nth.thechatptit.data.ai.AiGoalDraft
 import com.nth.thechatptit.data.model.DistanceUnit
 import com.nth.thechatptit.data.model.Goal
 import com.nth.thechatptit.data.model.GoalMetric
@@ -66,11 +69,18 @@ internal fun GoalsSection(
     goals: List<Goal>,
     progressByGoalId: Map<String, GoalProgress>,
     distanceUnit: DistanceUnit,
+    isPlanningGoal: Boolean = false,
+    aiGoalDraft: AiGoalDraft? = null,
+    aiGoalError: String? = null,
+    onPlanGoalWithAi: (String) -> Unit = {},
+    onConfirmAiGoal: () -> Unit = {},
+    onDismissAiGoal: () -> Unit = {},
     onSaveGoal: (String?, String, GoalMetric, Double, GoalReminder?) -> Unit,
     onDeleteGoal: (String) -> Unit
 ) {
     var editingGoal by remember { mutableStateOf<Goal?>(null) }
     var isCreatingGoal by remember { mutableStateOf(false) }
+    var showAiPlanner by remember { mutableStateOf(false) }
 
     Column {
         Row(
@@ -79,8 +89,18 @@ internal fun GoalsSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("Mục tiêu tuần", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = { isCreatingGoal = true }) {
-                Icon(Icons.Default.Add, contentDescription = "Thêm mục tiêu")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    onDismissAiGoal()
+                    showAiPlanner = true
+                }) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("Tạo AI", fontSize = 13.sp)
+                }
+                IconButton(onClick = { isCreatingGoal = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Thêm mục tiêu")
+                }
             }
         }
         if (goals.isEmpty()) {
@@ -100,6 +120,24 @@ internal fun GoalsSection(
         }
     }
 
+    if (showAiPlanner) {
+        AiGoalPlannerDialog(
+            distanceUnit = distanceUnit,
+            isLoading = isPlanningGoal,
+            draft = aiGoalDraft,
+            error = aiGoalError,
+            onGenerate = onPlanGoalWithAi,
+            onConfirm = {
+                onConfirmAiGoal()
+                showAiPlanner = false
+            },
+            onDismiss = {
+                onDismissAiGoal()
+                showAiPlanner = false
+            }
+        )
+    }
+
     if (isCreatingGoal || editingGoal != null) {
         GoalEditorDialog(
             goal = editingGoal,
@@ -115,6 +153,128 @@ internal fun GoalsSection(
             }
         )
     }
+}
+
+@Composable
+private fun AiGoalPlannerDialog(
+    distanceUnit: DistanceUnit,
+    isLoading: Boolean,
+    draft: AiGoalDraft?,
+    error: String?,
+    onGenerate: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var prompt by remember { mutableStateOf("") }
+    val suggestions = listOf(
+        "Chạy 20km mỗi tuần, nhắc 6h sáng thứ 2, 4, 6",
+        "Đạp xe 150 phút mỗi tuần, nhắc 17h30 thứ 3, 5, CN",
+        "Tập đều 4 buổi mỗi tuần, nhắc 18h thứ 2, 4, 6, CN"
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("Lập mục tiêu với AI")
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Mô tả mục tiêu tập luyện của bạn bằng ngôn ngữ tự nhiên, DeepSeek sẽ tự tạo chỉ tiêu và lịch nhắc nhở.",
+                    fontSize = 13.sp,
+                    color = colors.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Mong muốn của bạn") },
+                    placeholder = { Text("VD: Chạy 20km mỗi tuần, nhắc 6h sáng T2, T4, T6") },
+                    minLines = 2
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    suggestions.forEach { sample ->
+                        FilterChip(
+                            selected = prompt == sample,
+                            onClick = { prompt = sample },
+                            label = { Text(sample.take(24) + "...", fontSize = 11.sp, maxLines = 1) }
+                        )
+                    }
+                }
+                if (isLoading) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.primary)
+                        Spacer(Modifier.size(8.dp))
+                        Text("DeepSeek đang lập kế hoạch...", fontSize = 13.sp, color = colors.onSurfaceVariant)
+                    }
+                }
+                if (!error.isNullOrBlank()) {
+                    Text(error, fontSize = 12.sp, color = colors.error)
+                }
+                if (draft != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.surfaceVariant
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Kế hoạch AI đề xuất", fontSize = 12.sp, color = colors.primary, fontWeight = FontWeight.SemiBold)
+                            Text(draft.title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(
+                                "Chỉ tiêu: ${formatGoalValue(draft.metric, draft.targetValue, distanceUnit)} / tuần",
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                "Nhắc nhở: ${draft.reminder?.let { reminderSummary(it) } ?: "Không bật"}",
+                                fontSize = 13.sp,
+                                color = colors.onSurfaceVariant
+                            )
+                            if (draft.explanation.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(draft.explanation, fontSize = 12.sp, color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (draft != null) {
+                Button(onClick = onConfirm) {
+                    Text("Lưu mục tiêu")
+                }
+            } else {
+                Button(
+                    onClick = { onGenerate(prompt) },
+                    enabled = prompt.isNotBlank() && !isLoading
+                ) {
+                    Text("Tạo kế hoạch")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Đóng")
+            }
+        }
+    )
 }
 
 @Composable

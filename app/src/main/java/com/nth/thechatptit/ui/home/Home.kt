@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Person
@@ -31,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.nth.thechatptit.data.ai.WeeklyAiDigest
 import com.nth.thechatptit.data.model.DistanceUnit
 import com.nth.thechatptit.data.model.GoalMetric
 import com.nth.thechatptit.data.model.WorkoutType
@@ -155,6 +158,13 @@ fun Home(
                 selectedMetric = chartMetric,
                 onMetricSelected = { chartMetric = it }
             )
+            Spacer(modifier = Modifier.height(16.dp))
+            WeeklyAiDigestCard(
+                digest = state.weeklyDigest,
+                isLoading = state.isGeneratingDigest,
+                error = state.digestError,
+                onGenerate = { viewModel.generateWeeklyDigest(forceRefresh = true) }
+            )
         }
 
         Spacer(modifier = Modifier.height(28.dp))
@@ -179,6 +189,85 @@ fun Home(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun WeeklyAiDigestCard(
+    digest: WeeklyAiDigest?,
+    isLoading: Boolean,
+    error: String?,
+    onGenerate: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceVariant
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Tổng kết tuần · DeepSeek AI", fontWeight = FontWeight.SemiBold)
+                }
+                if (digest != null && !isLoading) {
+                    IconButton(onClick = onGenerate, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Cập nhật tổng kết AI", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            when {
+                isLoading -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.primary)
+                        Spacer(modifier = Modifier.size(10.dp))
+                        Text("AI đang tổng hợp dữ liệu tuần của bạn...", fontSize = 13.sp, color = colors.onSurfaceVariant)
+                    }
+                }
+                digest != null -> {
+                    Text(digest.headline, fontWeight = FontWeight.Bold, color = colors.primary, fontSize = 15.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(digest.summary, fontSize = 13.sp, color = colors.onSurface)
+                    if (digest.highlight.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Điểm sáng: ${digest.highlight}", fontSize = 13.sp, color = colors.onSurfaceVariant)
+                    }
+                    if (digest.actionTip.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Gợi ý: ${digest.actionTip}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+                    }
+                }
+                else -> {
+                    Text(
+                        "Tạo bản nhận xét thông minh về chuỗi tập luyện, tiến độ mục tiêu và kế hoạch cho phần còn lại của tuần.",
+                        fontSize = 13.sp,
+                        color = colors.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(onClick = onGenerate, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Tạo tổng kết tuần bằng AI")
+                    }
+                }
+            }
+            if (!error.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(error, fontSize = 12.sp, color = colors.error)
+            }
+        }
     }
 }
 

@@ -14,6 +14,8 @@ import com.nth.thechatptit.data.auth.AuthRepository
 import com.nth.thechatptit.data.model.AuthState
 import com.nth.thechatptit.data.repo.PostRepository
 import com.nth.thechatptit.data.repo.RouteImageGenerator
+import com.nth.thechatptit.data.repo.RouteOverlayLayout
+import com.nth.thechatptit.data.repo.RouteOverlayTheme
 import com.nth.thechatptit.data.repo.WorkoutRepository
 import com.nth.thechatptit.data.settings.SettingsRepository
 import com.nth.thechatptit.data.sync.FirebaseSyncRepository
@@ -59,6 +61,11 @@ class SummaryViewModel @Inject constructor(
     private val _route = MutableStateFlow<List<TrackPoint>>(emptyList())
     private val _imagePath = MutableStateFlow<String?>(null)
     private val _selectedImage = MutableStateFlow<String?>(null)
+    private val _rawPickedImage = MutableStateFlow<String?>(null)
+    private val _overlayEnabled = MutableStateFlow(true)
+    private val _overlayLayout = MutableStateFlow(RouteOverlayLayout.TOP_SPLIT)
+    private val _overlayTheme = MutableStateFlow(RouteOverlayTheme.WHITE)
+    private val _isGeneratingOverlay = MutableStateFlow(false)
     private val _locationName = MutableStateFlow("")
     private val _visibility = MutableStateFlow(WorkoutVisibility.PRIVATE)
     private val _actionState = MutableStateFlow(SummaryActionState())
@@ -68,6 +75,13 @@ class SummaryViewModel @Inject constructor(
     val route: StateFlow<List<TrackPoint>> = _route.asStateFlow()
     val imagePath: StateFlow<String?> = _imagePath.asStateFlow()
     val selectedImage: StateFlow<String?> = _selectedImage.asStateFlow()
+    val hasCustomPhoto: StateFlow<Boolean> = _rawPickedImage
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+    val overlayEnabled: StateFlow<Boolean> = _overlayEnabled.asStateFlow()
+    val overlayLayout: StateFlow<RouteOverlayLayout> = _overlayLayout.asStateFlow()
+    val overlayTheme: StateFlow<RouteOverlayTheme> = _overlayTheme.asStateFlow()
+    val isGeneratingOverlay: StateFlow<Boolean> = _isGeneratingOverlay.asStateFlow()
     val locationName: StateFlow<String> = _locationName.asStateFlow()
     val visibility: StateFlow<WorkoutVisibility> = _visibility.asStateFlow()
     val actionState: StateFlow<SummaryActionState> = _actionState.asStateFlow()
@@ -98,11 +112,67 @@ class SummaryViewModel @Inject constructor(
 
     fun selectImage(uri: Uri?) {
         if (uri == null) {
+            _rawPickedImage.value = null
             _selectedImage.value = _imagePath.value
             return
         }
         viewModelScope.launch {
-            _selectedImage.value = withContext(Dispatchers.IO) { copyImage(uri) } ?: _imagePath.value
+            val copied = withContext(Dispatchers.IO) { copyImage(uri) }
+            _rawPickedImage.value = copied
+            if (copied == null) {
+                _selectedImage.value = _imagePath.value
+            } else {
+                refreshOverlayImage()
+            }
+        }
+    }
+
+    fun setOverlayEnabled(enabled: Boolean) {
+        _overlayEnabled.value = enabled
+        viewModelScope.launch { refreshOverlayImage() }
+    }
+
+    fun setOverlayLayout(layout: RouteOverlayLayout) {
+        _overlayLayout.value = layout
+        viewModelScope.launch { refreshOverlayImage() }
+    }
+
+    fun setOverlayTheme(theme: RouteOverlayTheme) {
+        _overlayTheme.value = theme
+        viewModelScope.launch { refreshOverlayImage() }
+    }
+
+    private suspend fun refreshOverlayImage() {
+        val raw = _rawPickedImage.value ?: return
+        if (!_overlayEnabled.value) {
+            _selectedImage.value = raw
+            return
+        }
+        val currentWorkout = _workout.value ?: run {
+            _selectedImage.value = raw
+            return
+        }
+        _isGeneratingOverlay.value = true
+        try {
+            val previousSelected = _selectedImage.value
+            val rendered = withContext(Dispatchers.IO) {
+                routeImageGenerator.generatePhotoOverlay(
+                    context = getApplication(),
+                    backgroundImagePath = raw,
+                    route = _route.value,
+                    workout = currentWorkout,
+                    distanceUnit = distanceUnit.value,
+                    locationLabel = _locationName.value,
+                    layout = _overlayLayout.value,
+                    theme = _overlayTheme.value
+                )
+            }
+            _selectedImage.value = rendered ?: raw
+            if (previousSelected != null && previousSelected != raw && previousSelected != _imagePath.value) {
+                deleteAppFile(previousSelected)
+            }
+        } finally {
+            _isGeneratingOverlay.value = false
         }
     }
 

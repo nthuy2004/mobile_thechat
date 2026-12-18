@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Edit
@@ -161,6 +163,12 @@ fun Profile(
                 goals = state.goals,
                 progressByGoalId = state.goalProgress,
                 distanceUnit = state.settings.distanceUnit,
+                isPlanningGoal = state.isPlanningGoal,
+                aiGoalDraft = state.aiGoalDraft,
+                aiGoalError = state.aiGoalError,
+                onPlanGoalWithAi = viewModel::planGoalWithAi,
+                onConfirmAiGoal = viewModel::confirmAiGoalDraft,
+                onDismissAiGoal = viewModel::dismissAiGoalState,
                 onSaveGoal = viewModel::saveGoal,
                 onDeleteGoal = viewModel::deleteGoal
             )
@@ -170,10 +178,14 @@ fun Profile(
         Spacer(Modifier.height(26.dp))
         SettingsSection(
             settings = state.settings,
+            isSeedingMock = state.isSeedingMock,
+            mockMessage = state.mockMessage,
             onAutoPauseChanged = viewModel::setAutoPauseEnabled,
             onThemeClick = viewModel::cycleTheme,
             onUnitClick = viewModel::toggleDistanceUnit,
             onDefaultWorkoutClick = viewModel::toggleDefaultWorkoutType,
+            onSeedMock = viewModel::seedMockWorkouts,
+            onClearMock = viewModel::clearMockWorkouts,
             onLogout = if (state.authState is AuthState.LoggedIn) {
                 {
                     viewModel.logout()
@@ -447,10 +459,14 @@ private fun WorkoutHistoryRow(
 @Composable
 private fun SettingsSection(
     settings: AppSettings,
+    isSeedingMock: Boolean,
+    mockMessage: String?,
     onAutoPauseChanged: (Boolean) -> Unit,
     onThemeClick: () -> Unit,
     onUnitClick: () -> Unit,
     onDefaultWorkoutClick: () -> Unit,
+    onSeedMock: () -> Unit,
+    onClearMock: () -> Unit,
     onLogout: (() -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
@@ -489,6 +505,21 @@ private fun SettingsSection(
                     "Hoạt động mặc định",
                     if (settings.defaultWorkoutType == WorkoutType.CYCLING) "Đạp xe" else "Chạy bộ",
                     onClick = onDefaultWorkoutClick
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingInfoRow(
+                    Icons.Default.AutoAwesome,
+                    if (isSeedingMock) "Đang tạo dữ liệu mẫu..." else "Tạo dữ liệu tập luyện mẫu (Mock)",
+                    mockMessage ?: "Tạo nhanh 4 buổi tập trong tuần để test AI & ghép ảnh",
+                    onClick = onSeedMock
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingInfoRow(
+                    Icons.Default.DeleteSweep,
+                    "Xóa dữ liệu mẫu",
+                    "Dọn sạch các buổi tập mẫu đã tạo",
+                    colors.onSurfaceVariant,
+                    onClick = onClearMock
                 )
                 if (onLogout != null) {
                     HorizontalDivider(color = colors.outlineVariant)

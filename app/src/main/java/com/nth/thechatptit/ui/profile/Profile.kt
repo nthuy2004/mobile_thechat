@@ -11,6 +11,8 @@ import java.util.UUID
 import java.util.Calendar
 import java.util.TimeZone
 import androidx.lifecycle.viewModelScope
+import com.nth.thechatptit.data.ai.AiCoachRepository
+import com.nth.thechatptit.data.ai.AiGoalDraft
 import com.nth.thechatptit.data.auth.AuthRepository
 import com.nth.thechatptit.data.model.AppSettings
 import com.nth.thechatptit.data.model.AuthState
@@ -24,6 +26,7 @@ import com.nth.thechatptit.data.model.ThemeMode
 import com.nth.thechatptit.data.model.Workout
 import com.nth.thechatptit.data.model.WorkoutStatistics
 import com.nth.thechatptit.data.model.WorkoutType
+import com.nth.thechatptit.data.repo.MockWorkoutGenerator
 import com.nth.thechatptit.data.repo.WorkoutRepository
 import com.nth.thechatptit.data.repo.GoalRepository
 import com.nth.thechatptit.data.settings.SettingsRepository
@@ -46,7 +49,9 @@ class ProfileViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val uploadClient: PhpUploadClient,
     private val goalRepository: GoalRepository,
-    private val goalReminderScheduler: GoalReminderScheduler
+    private val goalReminderScheduler: GoalReminderScheduler,
+    private val aiCoachRepository: AiCoachRepository,
+    private val mockWorkoutGenerator: MockWorkoutGenerator
 ) : BaseViewModel() {
     private val _state = MutableStateFlow(ProfileUiState())
     val state: StateFlow<ProfileUiState> = _state.asStateFlow()
@@ -140,6 +145,87 @@ class ProfileViewModel @Inject constructor(
             goalReminderScheduler.cancel(goalId)
             goalRepository.delete(goalId)
             refresh()
+        }
+    }
+
+    fun planGoalWithAi(prompt: String) {
+        if (prompt.isBlank() || _state.value.isPlanningGoal) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isPlanningGoal = true,
+                aiGoalError = null,
+                aiGoalDraft = null
+            )
+            try {
+                val draft = aiCoachRepository.planGoalFromPrompt(
+                    prompt = prompt,
+                    distanceUnit = _state.value.settings.distanceUnit
+                )
+                _state.value = _state.value.copy(
+                    isPlanningGoal = false,
+                    aiGoalDraft = draft,
+                    aiGoalError = null
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isPlanningGoal = false,
+                    aiGoalError = e.localizedMessage ?: "Không thể lập kế hoạch mục tiêu bằng AI."
+                )
+            }
+        }
+    }
+
+    fun confirmAiGoalDraft() {
+        val draft = _state.value.aiGoalDraft ?: return
+        saveGoal(
+            goalId = null,
+            title = draft.title,
+            metric = draft.metric,
+            targetValue = draft.targetValue,
+            reminder = draft.reminder
+        )
+        _state.value = _state.value.copy(aiGoalDraft = null, aiGoalError = null)
+    }
+
+    fun dismissAiGoalState() {
+        _state.value = _state.value.copy(
+            aiGoalDraft = null,
+            aiGoalError = null,
+            isPlanningGoal = false
+        )
+    }
+
+    fun seedMockWorkouts() {
+        if (_state.value.isSeedingMock) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isSeedingMock = true, mockMessage = null)
+            try {
+                val userId = (authRepository.state.value as? AuthState.LoggedIn)?.user?.id
+                val count = mockWorkoutGenerator.seedWeeklyDemoData(context, userId)
+                refresh()
+                _state.value = _state.value.copy(
+                    isSeedingMock = false,
+                    mockMessage = "Đã tạo $count buổi tập mẫu trong tuần này!"
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isSeedingMock = false,
+                    mockMessage = e.localizedMessage ?: "Không thể tạo dữ liệu mẫu."
+                )
+            }
+        }
+    }
+
+    fun clearMockWorkouts() {
+        if (_state.value.isSeedingMock) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isSeedingMock = true, mockMessage = null)
+            runCatching { mockWorkoutGenerator.clearDemoData() }
+            refresh()
+            _state.value = _state.value.copy(
+                isSeedingMock = false,
+                mockMessage = "Đã xóa dữ liệu mẫu."
+            )
         }
     }
 
@@ -276,5 +362,10 @@ data class ProfileUiState(
     val authState: AuthState = AuthState.LoggedOut,
     val isSavingProfile: Boolean = false,
     val accountError: String? = null,
-    val avatarImagePath: String? = null
+    val avatarImagePath: String? = null,
+    val isPlanningGoal: Boolean = false,
+    val aiGoalDraft: AiGoalDraft? = null,
+    val aiGoalError: String? = null,
+    val isSeedingMock: Boolean = false,
+    val mockMessage: String? = null
 )

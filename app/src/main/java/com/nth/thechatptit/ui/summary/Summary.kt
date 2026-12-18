@@ -35,6 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +60,8 @@ import com.nth.thechatptit.data.model.Workout
 import com.nth.thechatptit.data.model.WorkoutType
 import com.nth.thechatptit.data.model.WorkoutVisibility
 import com.nth.thechatptit.data.model.DistanceUnit
+import com.nth.thechatptit.data.repo.RouteOverlayLayout
+import com.nth.thechatptit.data.repo.RouteOverlayTheme
 import com.nth.thechatptit.ui.common.formatDistance
 import com.nth.thechatptit.ui.common.formatPace
 import com.nth.thechatptit.ui.common.formatSpeed
@@ -76,6 +80,11 @@ fun Summary(
     val workout by viewModel.workout.collectAsStateWithLifecycle()
     val imagePath by viewModel.imagePath.collectAsStateWithLifecycle()
     val selectedImage by viewModel.selectedImage.collectAsStateWithLifecycle()
+    val hasCustomPhoto by viewModel.hasCustomPhoto.collectAsStateWithLifecycle()
+    val overlayEnabled by viewModel.overlayEnabled.collectAsStateWithLifecycle()
+    val overlayLayout by viewModel.overlayLayout.collectAsStateWithLifecycle()
+    val overlayTheme by viewModel.overlayTheme.collectAsStateWithLifecycle()
+    val isGeneratingOverlay by viewModel.isGeneratingOverlay.collectAsStateWithLifecycle()
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
     val locationName by viewModel.locationName.collectAsStateWithLifecycle()
     val distanceUnit by viewModel.distanceUnit.collectAsStateWithLifecycle()
@@ -127,9 +136,21 @@ fun Summary(
             RoutePreview(
                 imagePath = imagePath,
                 selectedImage = selectedImage,
+                isGeneratingOverlay = isGeneratingOverlay,
                 onPickImage = { imagePicker.launch("image/*") },
                 onResetImage = { viewModel.selectImage(null) }
             )
+            if (hasCustomPhoto) {
+                Spacer(modifier = Modifier.height(12.dp))
+                PhotoOverlayControls(
+                    enabled = overlayEnabled,
+                    layout = overlayLayout,
+                    theme = overlayTheme,
+                    onToggleEnabled = viewModel::setOverlayEnabled,
+                    onSelectLayout = viewModel::setOverlayLayout,
+                    onSelectTheme = viewModel::setOverlayTheme
+                )
+            }
             Spacer(modifier = Modifier.height(20.dp))
             OutlinedTextField(
                 value = title,
@@ -352,6 +373,7 @@ private fun SummaryMetric(label: String, value: String) {
 private fun RoutePreview(
     imagePath: String?,
     selectedImage: String?,
+    isGeneratingOverlay: Boolean,
     onPickImage: () -> Unit,
     onResetImage: () -> Unit
 ) {
@@ -362,7 +384,7 @@ private fun RoutePreview(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(220.dp)
+            .height(280.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(colors.surfaceVariant)
     ) {
@@ -391,6 +413,17 @@ private fun RoutePreview(
             }
         }
 
+        if (isGeneratingOverlay) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.scrim.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = colors.primary)
+            }
+        }
+
         Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -412,6 +445,73 @@ private fun RoutePreview(
                     .background(colors.scrim.copy(alpha = 0.6f), CircleShape)
             ) {
                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Chọn ảnh", tint = colors.onSurface)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PhotoOverlayControls(
+    enabled: Boolean,
+    layout: RouteOverlayLayout,
+    theme: RouteOverlayTheme,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectLayout: (RouteOverlayLayout) -> Unit,
+    onSelectTheme: (RouteOverlayTheme) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surfaceVariant,
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Chèn lộ trình & thông số", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("Ghép đường đi và số liệu lên ảnh đã chọn", fontSize = 12.sp, color = colors.onSurfaceVariant)
+                }
+                Switch(checked = enabled, onCheckedChange = onToggleEnabled)
+            }
+            if (enabled) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = layout == RouteOverlayLayout.TOP_SPLIT,
+                        onClick = { onSelectLayout(RouteOverlayLayout.TOP_SPLIT) },
+                        label = { Text("Bố cục trên", fontSize = 12.sp, maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = layout == RouteOverlayLayout.BOTTOM_BAR,
+                        onClick = { onSelectLayout(RouteOverlayLayout.BOTTOM_BAR) },
+                        label = { Text("Thanh dưới", fontSize = 12.sp, maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = layout == RouteOverlayLayout.ROUTE_ONLY,
+                        onClick = { onSelectLayout(RouteOverlayLayout.ROUTE_ONLY) },
+                        label = { Text("Chỉ đường đi", fontSize = 12.sp, maxLines = 1) }
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = theme == RouteOverlayTheme.WHITE,
+                        onClick = { onSelectTheme(RouteOverlayTheme.WHITE) },
+                        label = { Text("Nét trắng", fontSize = 12.sp, maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = theme == RouteOverlayTheme.ORANGE,
+                        onClick = { onSelectTheme(RouteOverlayTheme.ORANGE) },
+                        label = { Text("Nét cam", fontSize = 12.sp, maxLines = 1) }
+                    )
+                }
             }
         }
     }
